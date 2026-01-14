@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Daily Task Tracker</title>
+<style>
+:root { --bg:#0b0c10; --card:#12141b; --muted:#a8b0c0; --text:#eef2ff; --line:#232634; -
+-good:#2ee59d; --warn:#ffd166; --bad:#ff5c7a; }
+*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,Apple
+SD Gothic Neo,Noto Sans KR,sans-serif}
+body{margin:0;background:linear-gradient(180deg,#0b0c10,#0b0c10
+50%,#07080c);color:var(--text)}
+header{position:sticky;top:0;background:rgba(11,12,16,.9);backdrop-filter:
+blur(10px);border-bottom:1px solid var(--line);z-index:10}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+h1{margin:8px 0 4px;font-size:20px}
+.sub{color:var(--muted);font-size:13px;margin:0 0 8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input,select,textarea,button{border:1px solid var(--
+
+line);background:#0e1017;color:var(--text);border-radius:10px;padding:10px;font-
+size:14px}
+
+input::placeholder,textarea::placeholder{color:#6b748a}
+textarea{min-height:44px;resize:vertical}
+button{cursor:pointer}
+button.primary{background:#1a2a55;border-color:#28407f}
+button.ghost{background:transparent}
+.grid{display:grid;grid-template-columns: 1fr;gap:12px;margin-top:14px}
+@media (min-width:860px){.grid{grid-template-columns: 1fr 1fr}}
+
+.card{background:var(--card);border:1px solid var(--line);border-
+radius:14px;padding:14px}
+
+.cardhead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.title{display:flex;gap:10px;align-items:center}
+.badge{font-size:12px;padding:4px 8px;border-radius:999px;border:1px solid var(--
+line);color:var(--muted)}
+.status{font-weight:700;font-size:12px;padding:4px 10px;border-radius:999px}
+.status.good{background:rgba(46,229,157,.12);border:1px solid
+rgba(46,229,157,.35);color:var(--good)}
+.status.warn{background:rgba(255,209,102,.10);border:1px solid
+rgba(255,209,102,.35);color:var(--warn)}
+.status.bad{background:rgba(255,92,122,.10);border:1px solid
+rgba(255,92,122,.35);color:var(--bad)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.meta > div{display:flex;gap:6px;align-items:center}
+.meta label{font-size:12px;color:var(--muted)}
+.meta input{width:90px}
+.checklist{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+
+.item{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px
+dashed rgba(35,38,52,.6)}
+.item:last-child{border-bottom:none}
+.item input[type="checkbox"]{width:18px;height:18px}
+.item .txt{flex:1}
+.item .txt.done{text-decoration:line-through;color:#8892a8}
+.item button{padding:6px 8px;border-radius:10px}
+.small{font-size:12px;color:var(--muted)}
+
+.footerbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-
+items:center;margin-top:12px}
+
+.kpi{display:flex;gap:10px;flex-wrap:wrap}
+
+.kpi .pill{border:1px solid var(--line);padding:8px 10px;border-radius:999px;font-
+size:12px;color:var(--muted)}
+
+.danger{border-color: rgba(255,92,122,.35); color: var(--bad);}
+.ok{border-color: rgba(46,229,157,.35); color: var(--good);}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap">
+<h1>Daily Task Tracker</h1>
+<p class="sub">대표 할일 + 세부 체크 + 목표/실제 시간 + 결과(달성/부분/미달성). 데이
+터는 이 브라우저에 자동 저장됩니다.</p>
+<div class="row">
+<input id="taskName" placeholder="대표 할일 (예: 독서, 운동, 인스타 그림작업)"
+style="flex:1;min-width:220px" />
+<input id="taskGoalMin" type="number" min="0" placeholder="목표(분)"
+style="width:110px" />
+<input id="taskTag" placeholder="태그(선택)" style="width:140px" />
+<button class="primary" id="addTaskBtn">할일 추가</button>
+<button class="ghost" id="resetDayBtn" title="오늘 체크/기록 초기화">오늘 리셋
+</button>
+</div>
+<div class="footerbar">
+<div class="kpi">
+<div class="pill" id="kpiDone">완료: 0</div>
+<div class="pill" id="kpiPartial">부분: 0</div>
+<div class="pill" id="kpiMiss">미달: 0</div>
+<div class="pill" id="kpiTotalMin">총 실제시간: 0분</div>
+</div>
+<div class="row">
+<button class="ghost" id="exportBtn">내보내기(JSON)</button>
+<button class="ghost" id="importBtn">가져오기(JSON)</button>
+<input id="importFile" type="file" accept="application/json" style="display:none" />
+</div>
+
+</div>
+</div>
+</header>
+<main class="wrap">
+<div class="grid" id="taskGrid"></div>
+<p class="small">팁: “천천히 시동” 타입이면 오전에는 독서/경제공부처럼 부드러운 과제,
+오후에는 인스타 작업처럼 무거운 몰입을 배치하면 유지가 쉬워요.</p>
+</main>
+<script>
+const STORAGE_KEY = "daily_task_tracker_v1";
+const todayKey = new Date().toISOString().slice(0,10);
+/** Data shape
+* {
+* version: 1,
+* lastDate: "YYYY-MM-DD",
+* tasks: [
+* { id, name, tag, goalMin, actualMin, note, done, items: [{id,text,done}] }
+* ]
+* }
+*/
+const uid = () => Math.random().toString(16).slice(2) + Date.now().toString(16);
+function loadState() {
+const raw = localStorage.getItem(STORAGE_KEY);
+if (!raw) return { version: 1, lastDate: todayKey, tasks: seedTasks() };
+try {
+const st = JSON.parse(raw);
+// If date changed, carry tasks but reset daily progress
+if (st.lastDate !== todayKey) {
+st.lastDate = todayKey;
+st.tasks = (st.tasks || []).map(t => ({
+...t,
+actualMin: 0,
+note: "",
+done: false,
+items: (t.items || []).map(it => ({...it, done:false}))
+}));
+}
+// ensure defaults
+st.tasks ||= [];
+return st;
+} catch {
+return { version: 1, lastDate: todayKey, tasks: seedTasks() };
+
+}
+}
+function seedTasks(){
+return [
+mkTask("독서", 60, "집중"),
+mkTask("운동", 90, "건강"),
+mkTask("인스타그램 그림작업", 180, "창작"),
+mkTask("경제공부", 60, "성장"),
+mkTask("저녁준비(5시 시작)", 0, "가정")
+];
+}
+function mkTask(name, goalMin=0, tag=""){
+return {
+id: uid(),
+name,
+tag,
+goalMin: Number(goalMin) || 0,
+actualMin: 0,
+note: "",
+done: false,
+items: []
+};
+}
+let state = loadState();
+function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function taskStatus(task){
+// If explicit done => good
+if (task.done) return "good";
+const goal = Number(task.goalMin)||0;
+const actual = Number(task.actualMin)||0;
+const hasItems = (task.items||[]).length > 0;
+const itemsDone = hasItems ? task.items.filter(i=>i.done).length : 0;
+const itemsTotal = hasItems ? task.items.length : 0;
+const itemRatio = hasItems ? (itemsDone / itemsTotal) : 0;
+// Determine status
+if (goal === 0) {
+// Non-time-based tasks: use checklist ratio or done flag
+if (hasItems && itemRatio === 1) return "good";
+if (hasItems && itemRatio > 0) return "warn";
+return "bad";
+}
+
+const ratio = goal ? (actual / goal) : 0;
+if (ratio >= 1) return "good";
+if (ratio >= 0.5 || itemRatio >= 0.5) return "warn";
+return "bad";
+}
+function statusLabel(cls){
+if (cls === "good") return "달성";
+if (cls === "warn") return "부분달성";
+return "미달성";
+}
+function render(){
+const grid = document.getElementById("taskGrid");
+grid.innerHTML = "";
+state.tasks.forEach(task=>{
+const card = document.createElement("div");
+card.className = "card";
+const st = taskStatus(task);
+card.innerHTML = `
+<div class="cardhead">
+<div>
+<div class="title">
+<input type="checkbox" ${task.done ? "checked":""} data-action="toggleDone"
+
+data-id="${task.id}" title="대표 할일 완료" />
+
+<div>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<strong style="font-size:16px">${escapeHtml(task.name)}</strong>
+${task.tag ? `<span class="badge">${escapeHtml(task.tag)}</span>` : ``}
+<span class="status ${st}">${statusLabel(st)}</span>
+</div>
+<div class="small">세부사항을 체크하고, 목표/실제 시간을 기록하세요.</div>
+</div>
+</div>
+<div class="meta">
+<div><label>목표(분)</label><input type="number" min="0"
+
+value="${task.goalMin||0}" data-action="setGoal" data-id="${task.id}" /></div>
+
+<div><label>실제(분)</label><input type="number" min="0"
+
+value="${task.actualMin||0}" data-action="setActual" data-id="${task.id}" /></div>
+</div>
+<div style="margin-top:10px">
+
+<textarea placeholder="메모(오늘 한 것/느낀 점/내일 개선)" data-
+action="setNote" data-id="${task.id}">${escapeHtml(task.note||"")}</textarea>
+
+</div>
+</div>
+<div class="row" style="justify-content:flex-end">
+<button class="ghost danger" data-action="deleteTask" data-id="${task.id}"
+title="할일 삭제">삭제</button>
+</div>
+</div>
+<div class="checklist">
+<div class="row">
+<input placeholder="세부사항 추가 (예: 챕터 1~2, 10분 워밍업, 문구 3개)"
+style="flex:1" data-action="newItemText" data-id="${task.id}" />
+<button class="primary" data-action="addItem" data-id="${task.id}">추가
+</button>
+</div>
+<div data-role="items" data-id="${task.id}" style="margin-top:8px"></div>
+</div>
+`;
+grid.appendChild(card);
+// render items
+const itemsWrap = card.querySelector(`[data-role="items"][data-id="${task.id}"]`);
+(task.items||[]).forEach(it=>{
+const row = document.createElement("div");
+row.className = "item";
+row.innerHTML = `
+
+<input type="checkbox" ${it.done ? "checked":""} data-action="toggleItem" data-
+tid="${task.id}" data-iid="${it.id}" />
+
+<div class="txt ${it.done?"done":""}">${escapeHtml(it.text)}</div>
+
+<button class="ghost danger" data-action="deleteItem" data-tid="${task.id}" data-
+iid="${it.id}">삭제</button>
+
+`;
+itemsWrap.appendChild(row);
+});
+});
+updateKpi();
+wireEvents();
+}
+function updateKpi(){
+const stList = state.tasks.map(taskStatus);
+const done = stList.filter(s=>s==="good").length;
+const partial = stList.filter(s=>s==="warn").length;
+
+const miss = stList.filter(s=>s==="bad").length;
+const totalMin = state.tasks.reduce((a,t)=>a+(Number(t.actualMin)||0),0);
+document.getElementById("kpiDone").textContent = `달성: ${done}`;
+document.getElementById("kpiPartial").textContent = `부분: ${partial}`;
+document.getElementById("kpiMiss").textContent = `미달: ${miss}`;
+document.getElementById("kpiTotalMin").textContent = `총 실제시간: ${totalMin}분`;
+}
+function wireEvents(){
+// delegate
+document.querySelectorAll("[data-action]").forEach(el=>{
+el.onchange = null;
+el.onclick = null;
+el.oninput = null;
+});
+document.querySelectorAll('input[data-action="toggleDone"]').forEach(el=>{
+el.onchange = (e)=>{
+const id = e.target.dataset.id;
+const t = state.tasks.find(x=>x.id===id);
+if (!t) return;
+t.done = e.target.checked;
+saveState(); render();
+};
+});
+document.querySelectorAll('input[data-action="setGoal"]').forEach(el=>{
+el.oninput = (e)=>{
+const id = e.target.dataset.id;
+const t = state.tasks.find(x=>x.id===id);
+if (!t) return;
+t.goalMin = Number(e.target.value)||0;
+saveState(); updateKpi();
+};
+});
+document.querySelectorAll('input[data-action="setActual"]').forEach(el=>{
+el.oninput = (e)=>{
+const id = e.target.dataset.id;
+const t = state.tasks.find(x=>x.id===id);
+if (!t) return;
+t.actualMin = Number(e.target.value)||0;
+saveState(); updateKpi();
+// don't full render to keep cursor stable
+// but status badge won't update until blur; acceptable.
+};
+el.onchange = ()=>{ saveState(); render(); };
+
+});
+document.querySelectorAll('textarea[data-action="setNote"]').forEach(el=>{
+el.oninput = (e)=>{
+const id = e.target.dataset.id;
+const t = state.tasks.find(x=>x.id===id);
+if (!t) return;
+t.note = e.target.value;
+saveState();
+};
+});
+document.querySelectorAll('button[data-action="deleteTask"]').forEach(el=>{
+el.onclick = (e)=>{
+const id = e.target.dataset.id;
+state.tasks = state.tasks.filter(x=>x.id!==id);
+saveState(); render();
+};
+});
+document.querySelectorAll('button[data-action="addItem"]').forEach(el=>{
+el.onclick = (e)=>{
+const tid = e.target.dataset.id;
+
+const input = document.querySelector(`input[data-action="newItemText"][data-
+id="${tid}"]`);
+
+const text = (input?.value || "").trim();
+if (!text) return;
+const t = state.tasks.find(x=>x.id===tid);
+if (!t) return;
+t.items.push({id: uid(), text, done:false});
+input.value = "";
+saveState(); render();
+};
+});
+document.querySelectorAll('input[data-action="newItemText"]').forEach(el=>{
+el.onkeydown = (e)=>{
+if (e.key === "Enter"){
+e.preventDefault();
+const tid = e.target.dataset.id;
+document.querySelector(`button[data-action="addItem"][data-id="${tid}"]`)?.click();
+}
+};
+});
+document.querySelectorAll('input[data-action="toggleItem"]').forEach(el=>{
+el.onchange = (e)=>{
+const tid = e.target.dataset.tid;
+
+const iid = e.target.dataset.iid;
+const t = state.tasks.find(x=>x.id===tid);
+if (!t) return;
+const it = (t.items||[]).find(i=>i.id===iid);
+if (!it) return;
+it.done = e.target.checked;
+saveState(); render();
+};
+});
+document.querySelectorAll('button[data-action="deleteItem"]').forEach(el=>{
+el.onclick = (e)=>{
+const tid = e.target.dataset.tid;
+const iid = e.target.dataset.iid;
+const t = state.tasks.find(x=>x.id===tid);
+if (!t) return;
+t.items = (t.items||[]).filter(i=>i.id!==iid);
+saveState(); render();
+};
+});
+}
+function escapeHtml(str){
+return String(str)
+.replaceAll("&","&amp;")
+.replaceAll("<","&lt;")
+.replaceAll(">","&gt;")
+.replaceAll('"',"&quot;")
+.replaceAll("'","&#039;");
+}
+// Header controls
+document.getElementById("addTaskBtn").onclick = ()=>{
+const name = document.getElementById("taskName").value.trim();
+const goalMin = document.getElementById("taskGoalMin").value.trim();
+const tag = document.getElementById("taskTag").value.trim();
+if (!name) return;
+state.tasks.unshift(mkTask(name, goalMin, tag));
+document.getElementById("taskName").value = "";
+document.getElementById("taskGoalMin").value = "";
+document.getElementById("taskTag").value = "";
+saveState(); render();
+};
+document.getElementById("resetDayBtn").onclick = ()=>{
+state.tasks = state.tasks.map(t=>({
+...t,
+actualMin: 0,
+
+note: "",
+done: false,
+items: (t.items||[]).map(it=>({...it, done:false}))
+}));
+saveState(); render();
+};
+document.getElementById("exportBtn").onclick = ()=>{
+const blob = new Blob([JSON.stringify(state, null, 2)], {type:"application/json"});
+const url = URL.createObjectURL(blob);
+const a = document.createElement("a");
+a.href = url;
+a.download = `daily-tracker-${todayKey}.json`;
+a.click();
+URL.revokeObjectURL(url);
+};
+document.getElementById("importBtn").onclick = ()=>{
+document.getElementById("importFile").click();
+};
+document.getElementById("importFile").onchange = async (e)=>{
+const file = e.target.files?.[0];
+if (!file) return;
+try{
+const text = await file.text();
+const imported = JSON.parse(text);
+if (!imported || !Array.isArray(imported.tasks)) throw new Error("Invalid format");
+state = imported;
+// normalize date
+state.lastDate = todayKey;
+saveState(); render();
+}catch(err){
+alert("가져오기 실패: JSON 형식을 확인해주세요.");
+}finally{
+e.target.value = "";
+}
+};
+// initial render
+saveState();
+render();
+</script>
+</body>
+</html>
